@@ -2,6 +2,11 @@
 name = "dockinha"
 version = "0.1.0"
 edition = "2024"
+description = "App de bandeja que mostra as portas abertas, de qual projeto é cada uma, e deixa encerrar, abrir ou iniciar com um clique."
+license = "MIT"
+readme = "README.md"
+keywords = ["ports", "tray", "developer-tools", "tauri"]
+categories = ["development-tools"]
 
 [dependencies]
 netstat2 = "0.11.2"
