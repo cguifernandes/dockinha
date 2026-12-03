@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ports;
+mod runner;
 
 use std::{
     path::Path,
@@ -60,6 +61,16 @@ fn scan(folders: Vec<String>) -> Vec<ports::PortInfo> {
 }
 
 #[tauri::command(async)]
+fn project_runner(path: String) -> Option<String> {
+    runner::detect(Path::new(&path)).map(|r| r.label)
+}
+
+#[tauri::command(async)]
+fn start_project(path: String) -> Result<String, String> {
+    runner::start(Path::new(&path))
+}
+
+#[tauri::command(async)]
 fn lan_ip() -> Option<String> {
     ports::lan_ip()
 }
@@ -108,7 +119,7 @@ fn main() {
                 .build(),
         )
         .manage(Ui::default())
-        .invoke_handler(tauri::generate_handler![scan, lan_ip, kill, open_folder, open_browser, pick_folder])
+        .invoke_handler(tauri::generate_handler![scan, lan_ip, project_runner, start_project, kill, open_folder, open_browser, pick_folder])
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Abrir", true, None::<&str>)?;
             let autostart = app.autolaunch().is_enabled().unwrap_or(false);

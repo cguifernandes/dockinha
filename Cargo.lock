@@ -849,6 +849,7 @@ dependencies = [
  "netstat2",
  "open",
  "serde",
+ "serde_json",
  "sysinfo",
  "tauri",
  "tauri-build",
