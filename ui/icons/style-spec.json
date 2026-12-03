@@ -9,7 +9,7 @@
   "padding": 2.5,
   "opticalBalance": true,
   "customisation": "Soft + assinatura da tomada: p\u00edlulas e squircles no lugar de c\u00edrculos/quadrados, pontos s\u00f3lidos (r=1.25, fill=currentColor) como acento",
-  "iconCount": 19,
+  "iconCount": 22,
   "icons": [
     "folder",
     "code",
@@ -29,7 +29,10 @@
     "folder-plus",
     "server",
     "coffee",
-    "history"
+    "history",
+    "star",
+    "star-filled",
+    "play"
   ],
   "generated": "2026-12-03"
 }

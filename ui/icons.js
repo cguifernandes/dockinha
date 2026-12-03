@@ -18,5 +18,8 @@ const ICON_SET = {
   "folder-plus": "<path d=\"M3 8.5a4 4 0 0 1 4-4h2.5l2 2.5H17a4 4 0 0 1 4 4V16a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z\"/><path d=\"M12 11.5v5\"/><path d=\"M9.5 14h5\"/>",
   "server": "<rect x=\"3\" y=\"3.5\" width=\"18\" height=\"7.5\" rx=\"3.75\"/><rect x=\"3\" y=\"13\" width=\"18\" height=\"7.5\" rx=\"3.75\"/><circle cx=\"7.25\" cy=\"7.25\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"7.25\" cy=\"16.75\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/>",
   "coffee": "<path d=\"M4.5 9.5h11V14a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z\"/><path d=\"M15.5 11h1.5a2.5 2.5 0 0 1 0 5h-1.5\"/><path d=\"M8 3.5c0 1 1 1.5 1 2.5\"/><path d=\"M12 3.5c0 1 1 1.5 1 2.5\"/>",
-  "history": "<path d=\"M3.5 12a8.5 8.5 0 1 0 2.5-6\"/><path d=\"M3.5 4v4h4\"/><path d=\"M12 7.5V12l3 2\"/>"
+  "history": "<path d=\"M3.5 12a8.5 8.5 0 1 0 2.5-6\"/><path d=\"M3.5 4v4h4\"/><path d=\"M12 7.5V12l3 2\"/>",
+  "star": "<polygon points=\"12 3.5 14.6 8.8 20.4 9.6 16.2 13.7 17.2 19.5 12 16.8 6.8 19.5 7.8 13.7 3.6 9.6 9.4 8.8\"/>",
+  "star-filled": "<polygon points=\"12 3.5 14.6 8.8 20.4 9.6 16.2 13.7 17.2 19.5 12 16.8 6.8 19.5 7.8 13.7 3.6 9.6 9.4 8.8\" fill=\"currentColor\"/>",
+  "play": "<path d=\"M7.5 5.6v12.8a1.2 1.2 0 0 0 1.8 1l10-6.4a1.2 1.2 0 0 0 0-2l-10-6.4a1.2 1.2 0 0 0-1.8 1z\"/>"
 };
