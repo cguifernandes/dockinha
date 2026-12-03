@@ -231,7 +231,8 @@ async function killProject(path, live) {
     return render();
   }
   armed = null;
-  await act(Promise.all(live.map((p) => invoke("kill", { port: p.port, pid: p.pid }))).then(() => toast(`${baseName(path)} encerrado`)));
+  const closable = live.filter((p) => !p.protected);
+  await act(Promise.all(closable.map((p) => invoke("kill", { port: p.port, pid: p.pid }))).then(() => toast(`${baseName(path)} encerrado`)));
   setTimeout(refresh, 300);
 }
 
@@ -301,9 +302,9 @@ function row(p) {
                 act(invoke("open_folder", { path: p.root })),
               )
             : off("Sem pasta de projeto", ICON.folderOpen),
-          p.pid > 4
-            ? button("kill", `Encerrar a porta ${p.port}`, ICON.stop, () => kill(p))
-            : off("Porta do sistema: não dá para encerrar", ICON.stop),
+          p.protected
+            ? off(p.protected, ICON.stop)
+            : button("kill", `Encerrar a porta ${p.port}`, ICON.stop, () => kill(p)),
         ],
   );
 
@@ -352,6 +353,7 @@ function row(p) {
         remote && copyBtn("lan", `http://${remote}`, "Copiar endereço na rede"),
         !!remote,
       ),
+      p.protected && line("Proteção", p.protected, h("span", { className: "shield", innerHTML: ICON.conflict }), false),
       p.root &&
         line(
           "Pasta",
@@ -378,6 +380,7 @@ function row(p) {
           ),
         ),
       conflict &&
+        !conflict.holder.protected &&
         line(
           "Conflito",
           `A ${conflict.port} está com ${nameOf(conflict.holder)}`,
@@ -568,7 +571,11 @@ function favoritesList() {
                 : runners[path] && !isStarting
                   ? btn("start", `Iniciar (${runners[path]})`, ICON.play, () => startProject(path))
                   : off(isStarting ? "Iniciando…" : "Não achei como iniciar esse projeto", ICON.play),
-              on ? btn("kill", `Encerrar ${baseName(path)}`, ICON.stop, () => killProject(path, live)) : off("Não está rodando", ICON.stop),
+              !on
+                ? off("Não está rodando", ICON.stop)
+                : live.every((p) => p.protected)
+                  ? off(live[0].protected, ICON.stop)
+                  : btn("kill", `Encerrar ${baseName(path)}`, ICON.stop, () => killProject(path, live)),
               btn("folder", "Abrir a pasta", ICON.folderOpen, () => act(invoke("open_folder", { path }))),
               btn("unfav", "Tirar dos favoritos", ICON.starFilled, () => toggleFav(path)),
             ],
@@ -768,7 +775,8 @@ $("#pq").addEventListener("keydown", (e) => {
   else if (e.ctrlKey && e.key.toLowerCase() === "o" && p) {
     e.preventDefault();
     p.root ? act(invoke("open_folder", { path: p.root })) : toast("Essa porta não tem pasta de projeto.");
-  } else if (e.ctrlKey && e.key === "Backspace" && p && p.pid > 4) {
+  } else if (e.ctrlKey && e.key === "Backspace" && p) {
+    if (p.protected) return toast(p.protected), e.preventDefault();
     e.preventDefault();
     kill(p);
   }

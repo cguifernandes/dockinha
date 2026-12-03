@@ -25,6 +25,8 @@ pub struct PortInfo {
     cmd: String,
     memory: u64,
     started: u64,
+    /// por que não deve ser encerrado (None = pode encerrar)
+    protected: Option<String>,
 }
 
 // ponytail: heurística por nome de processo; `java`/`node` de apps que não são
@@ -121,6 +123,101 @@ const MARKERS: &[(&str, &str)] = &[
     (".git", ""),
 ];
 
+/// Processos do Windows: encerrar trava ou derruba o sistema.
+const SYSTEM: &[&str] = &[
+    "system", "registry", "memory compression", "smss", "csrss", "wininit", "winlogon", "services", "lsass",
+    "lsaiso", "svchost", "spoolsv", "dwm", "explorer", "fontdrvhost", "sihost", "taskhostw", "ctfmon", "msmpeng",
+    "nissrv", "searchindexer", "searchhost", "startmenuexperiencehost", "runtimebroker", "audiodg", "wudfhost",
+];
+
+/// Portas que vêm de containers/VMs: o processo é só o repassador.
+const FORWARDERS: &[(&str, &str)] = &[
+    ("com.docker.backend", "Porta de um container do Docker. Pare o container pelo Docker; encerrar aqui derruba o Docker inteiro."),
+    ("com.docker.proxy", "Porta de um container do Docker. Pare o container pelo Docker; encerrar aqui derruba o Docker inteiro."),
+    ("docker-proxy", "Porta de um container do Docker. Pare o container pelo Docker; encerrar aqui derruba o Docker inteiro."),
+    ("dockerd", "É o motor do Docker. Pare os containers pelo Docker."),
+    ("vpnkit", "Rede do Docker. Encerrar derruba o Docker inteiro."),
+    ("wslrelay", "Porta repassada do WSL. Encerre o servidor dentro do WSL; encerrar aqui derruba o WSL."),
+    ("wslhost", "Porta repassada do WSL. Encerre o servidor dentro do WSL; encerrar aqui derruba o WSL."),
+    ("vmmem", "Máquina virtual do WSL/Docker. Encerrar derruba tudo que roda nela."),
+    ("vmmemwsl", "Máquina virtual do WSL. Encerrar derruba tudo que roda nela."),
+];
+
+/// Ferramentas auxiliares que outra ferramenta abre e fecha sozinha.
+const HELPER_PORTS: &[(u16, &str)] = &[
+    (5037, "Ponte do ADB (Android), aberta pelo Expo/React Native para falar com o celular. Fecha junto quando você parar o Expo."),
+    (8097, "React DevTools, aberto pelo Expo/React Native. Fecha junto quando você parar o Expo."),
+];
+const HELPERS: &[(&str, &str)] = &[(
+    "adb",
+    "Ponte do ADB (Android), aberta pelo Expo/React Native para falar com o celular. Fecha junto quando você parar o Expo.",
+)];
+
+/// Editores que sobem processos próprios (language servers, extensões, debugger).
+const EDITORS: &[(&str, &str)] = &[
+    ("code", "VS Code"), ("code - insiders", "VS Code"), ("cursor", "Cursor"), ("windsurf", "Windsurf"),
+    ("zed", "Zed"), ("devenv", "Visual Studio"), ("idea64", "IntelliJ"), ("webstorm64", "WebStorm"),
+    ("pycharm64", "PyCharm"), ("rider64", "Rider"), ("goland64", "GoLand"), ("phpstorm64", "PhpStorm"),
+    ("clion64", "CLion"), ("rustrover64", "RustRover"), ("studio64", "Android Studio"), ("sublime_text", "Sublime Text"),
+];
+
+/// Terminais: o que nasce de um terminal foi a pessoa que rodou.
+const SHELLS: &[&str] = &[
+    "cmd", "powershell", "pwsh", "bash", "sh", "zsh", "fish", "nu", "wsl", "conhost", "openconsole", "windowsterminal",
+];
+
+/// "Code.exe" -> "code"
+fn stem(name: &std::ffi::OsStr) -> String {
+    let name = name.to_string_lossy().to_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name).to_string()
+}
+
+/// Por que o processo `pid`, que segura `port`, não deve ser encerrado.
+/// `sys` precisa ter todos os processos carregados (para subir pela árvore).
+// ponytail: regras por nome, porta e árvore de processos; um servidor que você
+// depura pelo launch.json do VS Code também cai em "interno do editor".
+pub fn protection(sys: &System, pid: u32, port: u16) -> Option<String> {
+    if pid <= 4 {
+        return Some("É o núcleo do Windows. Encerrar derruba o sistema.".into());
+    }
+    if pid == std::process::id() {
+        return Some("É o próprio dockinha.".into());
+    }
+    let Some(p) = sys.process(Pid::from_u32(pid)) else {
+        return Some("Processo do sistema ou de outro usuário: o dockinha não tem acesso a ele.".into());
+    };
+    let name = stem(p.name());
+    if SYSTEM.contains(&name.as_str()) {
+        return Some("Faz parte do Windows. Encerrar pode travar o sistema.".into());
+    }
+    let listed = |list: &[(&str, &str)]| list.iter().find(|(n, _)| *n == name).map(|(_, why)| why.to_string());
+    if let Some(why) = listed(FORWARDERS).or_else(|| listed(HELPERS)) {
+        return Some(why);
+    }
+    if let Some((_, why)) = HELPER_PORTS.iter().find(|(p, _)| *p == port) {
+        return Some(why.to_string());
+    }
+
+    let parent = |p: &sysinfo::Process| p.parent().and_then(|id| sys.process(id));
+    if parent(p).is_some_and(|pp| stem(pp.name()) == "services") {
+        return Some("Roda como serviço do Windows. Pare pelo próprio serviço (services.msc ou o app dele).".into());
+    }
+    // Sobe pela árvore: achar um editor antes de um terminal = processo interno dele.
+    let mut cur = parent(p);
+    for _ in 0..8 {
+        let Some(pp) = cur else { break };
+        let n = stem(pp.name());
+        if SHELLS.contains(&n.as_str()) {
+            break;
+        }
+        if let Some((_, editor)) = EDITORS.iter().find(|(e, _)| *e == n) {
+            return Some(format!("É um processo interno do {editor} (extensão, language server ou debugger). Encerrar quebra o editor."));
+        }
+        cur = parent(pp);
+    }
+    None
+}
+
 /// (porta, pid) -> exposta na rede? Junta IPv4 e IPv6 da mesma porta.
 fn listeners() -> BTreeMap<(u16, u32), bool> {
     let mut out = BTreeMap::new();
@@ -200,6 +297,8 @@ pub fn scan(folders: &[String]) -> Vec<PortInfo> {
     let found = listeners();
     let pids: Vec<Pid> = found.keys().map(|&(_, pid)| Pid::from_u32(pid)).collect();
     let mut sys = System::new();
+    // nome e pai de todos (para a proteção subir pela árvore); o resto, só de quem ouve
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&pids),
         true,
@@ -262,6 +361,7 @@ pub fn scan(folders: &[String]) -> Vec<PortInfo> {
                 cmd: cmd.join(" "),
                 memory: p.map_or(0, |p| p.memory()),
                 started: p.map_or(0, |p| p.start_time()),
+                protected: protection(&sys, pid, port),
                 name,
             }
         })
@@ -277,17 +377,18 @@ pub fn lan_ip() -> Option<String> {
 }
 
 pub fn kill(port: u16, pid: u32) -> Result<(), String> {
-    if pid <= 4 || pid == std::process::id() {
-        return Err("Esse processo é do sistema e não pode ser encerrado.".into());
-    }
     // O PID pode ter sido reaproveitado desde a última leitura: só encerra
     // quem ainda está segurando a porta.
     if !listeners().contains_key(&(port, pid)) {
         return Err(format!("A porta {port} já estava livre."));
     }
-    let pid = Pid::from_u32(pid);
     let mut sys = System::new();
-    sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    // a mesma regra da tela vale aqui: a interface não é a única porta de entrada
+    if let Some(why) = protection(&sys, pid, port) {
+        return Err(why);
+    }
+    let pid = Pid::from_u32(pid);
     // ponytail: encerra só o processo que segura a porta; percorrer os filhos
     // também se começarem a sobrar processos órfãos.
     match sys.process(pid) {
@@ -357,6 +458,11 @@ mod tests {
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let port: u16 = line.trim().parse().unwrap();
 
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        assert_eq!(protection(&sys, child.id(), port), None, "servidor aberto pela pessoa pode ser encerrado");
+        assert!(protection(&sys, 4, 80).is_some());
+        assert!(protection(&sys, child.id(), 5037).is_some(), "porta do ADB é auxiliar");
         assert!(kill(0, child.id()).is_err(), "porta que o processo não segura");
         assert!(child.try_wait().unwrap().is_none(), "ainda vivo");
         kill(port, child.id()).unwrap();
@@ -374,6 +480,7 @@ mod tests {
         // o próprio teste roda de dentro do projeto: target/debug/deps -> Cargo.toml
         assert_eq!(me.project.as_deref(), Some("dockinha"));
         assert_eq!(me.folder, None);
+        assert_eq!(me.protected.as_deref(), Some("É o próprio dockinha."));
         assert!(kill(port, me.pid).is_err(), "não pode encerrar a si mesmo");
 
         // a pasta escolhida é a pasta-mãe do projeto, digitada em outra caixa
@@ -389,3 +496,4 @@ mod tests {
         assert_eq!(me.folder.as_ref(), Some(&own[0]));
     }
 }
+

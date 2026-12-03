@@ -345,6 +345,14 @@ kbd {
   background: color-mix(in srgb, var(--teal) 8%, transparent);
 }
 
+/* proteção: motivo de não poder encerrar, nos detalhes */
+.shield {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  color: var(--stone);
+}
+
 /* conflito: alerta ao lado do nome e botão para liberar a porta padrão */
 
 .conflict {
