@@ -68,6 +68,7 @@ let armed = null; // linha esperando o segundo clique em "Encerrar?"
 let copied = null; // linha cujo endereço acabou de ser copiado
 let seen = null; // portas da leitura anterior (chave -> porta), para achar o que mudou
 let favorites = JSON.parse(localStorage.favorites || "[]"); // pastas de projeto fixadas
+let folderProjects = {}; // pasta -> [{ path, name, runner }], lido do disco
 let runners = {}; // pasta -> "npm run dev" (ou null), perguntado uma vez ao Rust
 let starting = new Set(); // pastas que mandamos iniciar e ainda não abriram porta
 let activity = []; // linha do tempo das portas de dev: { at, kind: "open" | "close", port }
@@ -102,7 +103,7 @@ let jumpTo = null; // chave da porta para onde "ir até o principal" mandou
 // Leva até a porta: troca de aba se ela não aparece na atual, abre o grupo e a
 // página certa, abre os detalhes e dá o brilho de "olha aqui".
 function goTo(p) {
-  if (tab === "activity" || tab === "favorites" || !FILTER[tab](p)) tab = localStorage.tab = "all";
+  if (tab === "activity" || tab === "favorites" || tab === "folder" || !FILTER[tab](p)) tab = localStorage.tab = mine(p) ? "dev" : "all";
   jumpTo = open = key(p);
   fresh.add(jumpTo);
   setTimeout(() => (fresh.delete(key(p)), render()), 2400);
@@ -185,10 +186,22 @@ function setTab(next) {
   render();
 }
 
+// Relê os projetos das pastas (no início, ao trocar de pasta e ao abrir a janela).
+async function loadProjects() {
+  for (const folder of folders) {
+    const list = await invoke("list_projects", { folder }).catch(() => []);
+    for (const p of list) runners[p.path] = p.runner;
+    folderProjects[folder] = list;
+  }
+  drawn = null;
+  render();
+}
+
 function setFolders(next) {
   folders = next;
   localStorage.folders = JSON.stringify(folders);
   refresh();
+  loadProjects();
 }
 
 function toggleGroup(k) {
@@ -445,7 +458,7 @@ Ir até o processo principal (:${owner.port} · ${nameOf(owner)})`, ICON.parent,
 }
 
 // Card recolhível: cabeçalho e, dentro dele, as portas (sem cards próprios).
-function card(id, { name, path = "", meta = "" }, items) {
+function card(id, { name, path = "", meta = "", item = row }, items) {
   if (!items.length) return [];
   const target = jumpTo ? items.findIndex((p) => key(p) === jumpTo) : -1;
   if (target >= 0) {
@@ -472,8 +485,9 @@ function card(id, { name, path = "", meta = "" }, items) {
       h(
         "div",
         { className: "rows" },
-        h("div", { className: "cols", "aria-hidden": "true" }, h("span", { textContent: "Porta" }), h("span", { textContent: "Projeto" }), h("span", { textContent: "Rede" })),
-        items.slice(page * PAGE, (page + 1) * PAGE).map(row),
+        item === row &&
+          h("div", { className: "cols", "aria-hidden": "true" }, h("span", { textContent: "Porta" }), h("span", { textContent: "Projeto" }), h("span", { textContent: "Rede" })),
+        items.slice(page * PAGE, (page + 1) * PAGE).map(item),
         pageCount > 1 &&
           h(
             "div",
@@ -570,6 +584,53 @@ function activityList() {
   ];
 }
 
+// Linha de um projeto: status, portas ou comando, e iniciar/encerrar/pasta/favorito.
+function projectRow(path) {
+  const live = ports.filter((p) => samePath(p.root, path));
+  const on = live.length > 0;
+  const isStarting = !on && starting.has(path);
+  const k = `fav:${path}`;
+  const btn = (id, label, html, onclick, className = "") =>
+    h("button", { className, "data-id": `${k}:${id}`, "data-tip": label, "aria-label": label, innerHTML: html, onclick });
+  const off = (label, html) => h("button", { "aria-disabled": "true", "data-tip": label, "aria-label": label, innerHTML: html });
+  return h(
+    "div",
+    { className: armed === k ? "fav on" : "fav" },
+    h("span", { className: on ? "fdot on" : isStarting ? "fdot wait" : "fdot" }),
+    h(
+      "span",
+      { className: "who col" },
+      h("span", { className: "title", textContent: baseName(path), "data-tip": path }),
+      h("span", {
+        className: "sub",
+        textContent: on ? live.map((p) => `:${p.port}`).join("  ") : isStarting ? "Iniciando…" : runners[path] ? `Parado · ${runners[path]}` : runners[path] === null ? "Parado · sem comando de início" : "Parado",
+      }),
+    ),
+    h(
+      "div",
+      { className: "actions show" },
+      armed === k
+        ? btn("kill", `Confirmar: encerrar ${baseName(path)}`, "Encerrar?", () => killProject(path, live), "armed")
+        : [
+            on
+              ? btn("browser", `Abrir localhost:${live[0].port}`, ICON.browser, () => act(invoke("open_browser", { port: live[0].port })))
+              : runners[path] && !isStarting
+                ? btn("start", `Iniciar (${runners[path]})`, ICON.play, () => startProject(path))
+                : off(isStarting ? "Iniciando…" : "Não achei como iniciar esse projeto", ICON.play),
+            !on
+              ? off("Não está rodando", ICON.stop)
+              : live.every((p) => p.protected)
+                ? off(live[0].protected, ICON.stop)
+                : btn("kill", `Encerrar ${baseName(path)}`, ICON.stop, () => killProject(path, live)),
+            btn("folder", "Abrir a pasta", ICON.folderOpen, () => act(invoke("open_folder", { path }))),
+            isFav(path)
+            ? btn("unfav", "Tirar dos favoritos", ICON.starFilled, () => toggleFav(path))
+            : btn("fav", "Fixar nos favoritos", ICON.star, () => toggleFav(path)),
+          ],
+    ),
+  );
+}
+
 function favoritesList() {
   if (!favorites.length)
     return [
@@ -583,58 +644,38 @@ function favoritesList() {
       invoke("project_runner", { path: f }).then((r) => ((runners[f] = r), (drawn = null), render()));
     }
 
-  const favRow = (path) => {
-    const live = ports.filter((p) => samePath(p.root, path));
-    const on = live.length > 0;
-    const isStarting = !on && starting.has(path);
-    const k = `fav:${path}`;
-    const btn = (id, label, html, onclick, className = "") =>
-      h("button", { className, "data-id": `${k}:${id}`, "data-tip": label, "aria-label": label, innerHTML: html, onclick });
-    const off = (label, html) => h("button", { "aria-disabled": "true", "data-tip": label, "aria-label": label, innerHTML: html });
-    return h(
-      "div",
-      { className: armed === k ? "fav on" : "fav" },
-      h("span", { className: on ? "fdot on" : isStarting ? "fdot wait" : "fdot" }),
-      h(
-        "span",
-        { className: "who col" },
-        h("span", { className: "title", textContent: baseName(path), "data-tip": path }),
-        h("span", {
-          className: "sub",
-          textContent: on ? live.map((p) => `:${p.port}`).join("  ") : isStarting ? "Iniciando…" : runners[path] ? `Parado · ${runners[path]}` : runners[path] === null ? "Parado · sem comando de início" : "Parado",
-        }),
-      ),
-      h(
-        "div",
-        { className: "actions show" },
-        armed === k
-          ? btn("kill", `Confirmar: encerrar ${baseName(path)}`, "Encerrar?", () => killProject(path, live), "armed")
-          : [
-              on
-                ? btn("browser", `Abrir localhost:${live[0].port}`, ICON.browser, () => act(invoke("open_browser", { port: live[0].port })))
-                : runners[path] && !isStarting
-                  ? btn("start", `Iniciar (${runners[path]})`, ICON.play, () => startProject(path))
-                  : off(isStarting ? "Iniciando…" : "Não achei como iniciar esse projeto", ICON.play),
-              !on
-                ? off("Não está rodando", ICON.stop)
-                : live.every((p) => p.protected)
-                  ? off(live[0].protected, ICON.stop)
-                  : btn("kill", `Encerrar ${baseName(path)}`, ICON.stop, () => killProject(path, live)),
-              btn("folder", "Abrir a pasta", ICON.folderOpen, () => act(invoke("open_folder", { path }))),
-              btn("unfav", "Tirar dos favoritos", ICON.starFilled, () => toggleFav(path)),
-            ],
-      ),
-    );
-  };
   return [
-    h("section", { className: "card" }, h("div", { className: "rows" }, favorites.map(favRow))),
+    h("section", { className: "card" }, h("div", { className: "rows" }, favorites.map(projectRow))),
     h("button", { className: "addfav", "data-id": "addfav", innerHTML: `${ICON.star}Adicionar projeto`, onclick: addFavorite }),
   ];
+}
+
+function folderList() {
+  if (!folders.length)
+    return [
+      empty(ICON.folderPlusBig, "Nenhuma pasta ainda", "Escolha a pasta onde ficam seus projetos para ver quais estão rodando e iniciar os parados.",
+        h("button", { className: "fill", "data-id": "pick", textContent: "Escolher pasta", onclick: addFolder })),
+    ];
+  const running = (path) => ports.some((p) => samePath(p.root, path));
+  const cards = folders.flatMap((folder) => {
+    const projects = folderProjects[folder] || [];
+    const paths = projects.map((p) => p.path).sort((a, b) => running(b) - running(a));
+    const on = paths.filter(running).length;
+    const loose = ports.filter((p) => p.folder === folder && !paths.some((x) => samePath(x, p.root)));
+    return [
+      card(`f:${folder}`, { name: baseName(folder), path: folder, meta: on ? `${on} no ar` : "", item: projectRow }, paths),
+      card(`fo:${folder}`, { name: `Outras portas em ${baseName(folder)}` }, loose),
+    ].flat();
+  });
+  return cards.length
+    ? cards
+    : [empty(ICON.coffee, "Nenhum projeto encontrado", "Não achei projetos (package.json, Cargo.toml, .git…) nas suas pastas.")];
 }
 
 function list() {
   if (tab === "activity") return activityList();
   if (tab === "favorites") return favoritesList();
+  if (tab === "folder") return folderList();
   const shown = ports.filter(FILTER[tab]);
   if (!shown.length) {
     const noFolder = tab === "folder" && !folders.length;
@@ -649,11 +690,6 @@ function list() {
     ];
   }
   if (tab === "dev") return [card("dev", {}, shown)];
-  if (tab === "folder") {
-    return folders.flatMap((folder) =>
-      card(`f:${folder}`, { name: baseName(folder), path: folder }, shown.filter((p) => p.folder === folder)),
-    );
-  }
   // Tudo: os seus em cima, o que é do sistema recolhido embaixo
   const system = shown.filter((p) => !mine(p));
   const onNetwork = system.filter((p) => p.exposed).length;
@@ -667,7 +703,7 @@ function render() {
   if (!$("#palette").hidden) renderPalette();
   // A cada leitura só a memória muda; redesenhar à toa derrubaria foco e hover.
   const quiet = ports.map((p) => (open === key(p) ? p : { ...p, memory: 0 }));
-  const state = JSON.stringify([tab, folders, fold, pages, query, open, armed, copied, [...fresh], lanIp, activity.length, activitySeen, favorites, [...starting], quiet]);
+  const state = JSON.stringify([tab, folders, folderProjects, fold, pages, query, open, armed, copied, [...fresh], lanIp, activity.length, activitySeen, favorites, [...starting], quiet]);
   if (state === drawn) return;
   drawn = state;
   const focused = document.activeElement?.dataset.id;
@@ -846,12 +882,13 @@ addEventListener("keydown", (e) => {
 window.__TAURI__.event.listen("palette", openPalette);
 
 addEventListener("contextmenu", (e) => e.preventDefault());
-addEventListener("focus", refresh);
+addEventListener("focus", () => (refresh(), loadProjects()));
 // Aberta: lê a cada 2 s. Fechada: a cada 5 s, só para a Atividade não perder nada.
 // ponytail: leitura em segundo plano pelo webview; mover para uma thread em Rust se pesar.
 setInterval(() => document.hasFocus() && refresh(), 2000);
 setInterval(() => !document.hasFocus() && refresh(), 5000);
 refresh();
+loadProjects();
 
 // Tooltip do projeto: um balão só, posicionado na hora para não ser cortado
 // pelos cards nem sair da janela. Vale para qualquer elemento com data-tip.

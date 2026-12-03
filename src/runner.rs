@@ -62,6 +62,64 @@ pub fn start(dir: &Path) -> Result<String, String> {
     Ok(r.label)
 }
 
+/// Arquivos que dizem "aqui é a raiz de um projeto".
+const MARKERS: &[&str] = &[
+    "package.json", "Cargo.toml", "go.mod", "pyproject.toml", "requirements.txt", "manage.py", "composer.json",
+    "Gemfile", "pom.xml", "build.gradle", "deno.json", "pubspec.yaml", "mix.exs", ".git",
+];
+const SKIP: &[&str] = &["node_modules", "target", "dist", "build", "vendor", "venv", ".venv"];
+
+#[derive(Serialize)]
+pub struct Project {
+    path: String,
+    name: String,
+    /// comando que sobe o projeto, se o dockinha souber
+    runner: Option<String>,
+}
+
+/// Projetos dentro de `folder`: a própria pasta, as subpastas que são projeto e,
+/// nas subpastas que não são (ex.: "cliente/app"), um nível abaixo.
+// ponytail: dois níveis e no máximo 200; monorepos mais fundos aparecem pela raiz.
+pub fn projects(folder: &Path) -> Vec<Project> {
+    let is_project = |d: &Path| MARKERS.iter().any(|m| d.join(m).exists());
+    let subdirs = |d: &Path| -> Vec<std::path::PathBuf> {
+        let mut dirs: Vec<_> = std::fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                !n.starts_with('.') && !SKIP.contains(&n.as_str())
+            })
+            .map(|e| e.path())
+            .collect();
+        dirs.sort_by_key(|p| p.to_string_lossy().to_lowercase());
+        dirs
+    };
+    let mut found = Vec::new();
+    if is_project(folder) {
+        found.push(folder.to_path_buf());
+    } else {
+        for dir in subdirs(folder) {
+            if is_project(&dir) {
+                found.push(dir);
+            } else {
+                found.extend(subdirs(&dir).into_iter().filter(|d| is_project(d)));
+            }
+        }
+    }
+    found
+        .into_iter()
+        .take(200)
+        .map(|dir| Project {
+            name: dir.file_name().map_or_else(|| dir.to_string_lossy().into(), |n| n.to_string_lossy().into()),
+            runner: detect(&dir).map(|r| r.label),
+            path: dir.to_string_lossy().into(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +142,25 @@ mod tests {
         std::fs::remove_dir_all(&tmp).unwrap();
         // o próprio dockinha é um projeto Rust
         assert_eq!(detect(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap().label, "cargo run");
+    }
+
+    #[test]
+    fn lists_projects_two_levels_deep() {
+        let tmp = std::env::temp_dir().join(format!("dockinha-projects-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        for d in ["api", "cliente/app", "cliente/docs", "api/node_modules/x", "notas"] {
+            std::fs::create_dir_all(tmp.join(d)).unwrap();
+        }
+        std::fs::write(tmp.join("api/package.json"), r#"{"scripts":{"dev":"x"}}"#).unwrap();
+        std::fs::write(tmp.join("cliente/app/Cargo.toml"), "").unwrap();
+
+        let found = projects(&tmp);
+        let names: Vec<_> = found.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["api", "app"], "sem docs/notas (não são projeto) e sem node_modules");
+        assert_eq!(found[0].runner.as_deref(), Some("npm run dev"));
+
+        // a pasta escolhida já é um projeto: ela mesma é o único item
+        assert_eq!(projects(&tmp.join("api")).len(), 1);
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

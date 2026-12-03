@@ -66,6 +66,11 @@ fn project_runner(path: String) -> Option<String> {
 }
 
 #[tauri::command(async)]
+fn list_projects(folder: String) -> Vec<runner::Project> {
+    runner::projects(Path::new(&folder))
+}
+
+#[tauri::command(async)]
 fn start_project(path: String) -> Result<String, String> {
     runner::start(Path::new(&path))
 }
@@ -119,7 +124,7 @@ fn main() {
                 .build(),
         )
         .manage(Ui::default())
-        .invoke_handler(tauri::generate_handler![scan, lan_ip, project_runner, start_project, kill, open_folder, open_browser, pick_folder])
+        .invoke_handler(tauri::generate_handler![scan, lan_ip, project_runner, list_projects, start_project, kill, open_folder, open_browser, pick_folder])
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Abrir", true, None::<&str>)?;
             let autostart = app.autolaunch().is_enabled().unwrap_or(false);
