@@ -1,0 +1,19 @@
+[package]
+name = "dockinha"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+netstat2 = "0.11.2"
+open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
+serde = { version = "1.0.229", features = ["derive"] }
+sysinfo = "0.38.4"
+# custom-protocol: sempre serve a pasta ui/ embutida, então `cargo run` basta (sem CLI do Tauri)
+tauri = { version = "2", features = ["tray-icon", "custom-protocol", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+
+[build-dependencies]
+tauri-build = "2"

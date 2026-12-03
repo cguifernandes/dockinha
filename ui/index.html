@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dockinha</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside>
+      <!-- icons/logo.svg com as cores invertidas, para a barra teal -->
+      <svg class="logo" width="28" height="28" viewBox="0 0 16 16" role="img" aria-label="dockinha">
+        <rect x="1" y="1" width="14" height="14" rx="4" fill="#fdfbfa" />
+        <rect x="3.75" y="3.75" width="8.5" height="8.5" rx="2.5" fill="#016a71" />
+        <rect x="5.75" y="6" width="1.25" height="4" rx="0.625" fill="#fdfbfa" />
+        <rect x="9" y="6" width="1.25" height="4" rx="0.625" fill="#fdfbfa" />
+      </svg>
+      <nav role="tablist" aria-label="Quais portas mostrar" aria-orientation="vertical">
+        <button role="tab" data-tab="folder" aria-label="Pastas" data-tip="Pastas"><span data-icon="folder" data-size="16"></span></button>
+        <button role="tab" data-tab="dev" aria-label="Dev" data-tip="Dev"><span data-icon="code" data-size="16"></span></button>
+        <button role="tab" data-tab="all" aria-label="Tudo" data-tip="Tudo"><span data-icon="outlets" data-size="16"></span></button>
+        <button role="tab" data-tab="activity" aria-label="Atividade" data-tip="Atividade"><span data-icon="history" data-size="16"></span></button>
+      </nav>
+      <div class="tools">
+        <button id="open-palette" data-tip="Buscar (/)" aria-label="Buscar porta ou projeto" aria-keyshortcuts="/ Control+K"><span data-icon="search" data-size="16"></span></button>
+        <button id="add-folder" data-tip="Adicionar pasta" aria-label="Adicionar pasta"><span data-icon="plus" data-size="16"></span></button>
+      </div>
+    </aside>
+    <main id="list"></main>
+    <footer id="folders"></footer>
+    <div id="toast" role="status"></div>
+    <div id="palette" hidden>
+      <div class="pal" role="dialog" aria-label="Buscar porta ou projeto">
+        <label class="pinput"><span data-icon="search" data-size="15"></span>
+          <input id="pq" placeholder="Porta, projeto ou tecnologia" autocomplete="off" spellcheck="false"
+            role="combobox" aria-controls="presults" aria-expanded="true" />
+          <kbd>Esc</kbd>
+        </label>
+        <div id="presults" role="listbox"></div>
+        <div class="phints">
+          <span><kbd>↵</kbd> navegador</span>
+          <span><kbd>Ctrl</kbd><kbd>O</kbd> pasta</span>
+          <span><kbd>Ctrl</kbd><kbd>⌫</kbd> encerrar</span>
+        </div>
+      </div>
+    </div>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

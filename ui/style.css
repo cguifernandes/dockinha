@@ -1,0 +1,1101 @@
+/* Inter (SIL OFL, ui/fonts/Inter-OFL.txt), variável 100–900, embutida: funciona offline */
+@font-face {
+  font-family: Inter;
+  src: url("fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+
+/* Base: "dockinha · proposta v2". Papel morno, tinta escura, um único teal. */
+:root {
+  color-scheme: light;
+  --parchment: #faf8f5;
+  --soft-paper: #fdfbfa;
+  --warm-mist: #d1d1cd;
+  --stone: #a9a7a1;
+  --graphite: #72706b;
+  --ink: #27251e;
+  --teal: #016a71;
+  --danger: #c2362c; /* só para confirmar encerramento */
+  --tint: color-mix(in srgb, var(--ink) 5%, transparent);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --font: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  grid-template: 1fr auto / 56px minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--parchment);
+  color: var(--ink);
+  font: 400 14px/1.43 var(--font);
+  user-select: none;
+  cursor: default;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+button {
+  cursor: pointer;
+}
+
+svg {
+  display: block;
+  flex: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+/* barra lateral */
+
+aside {
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 8px 10px;
+  background: var(--teal);
+  color: var(--soft-paper);
+}
+
+aside :focus-visible {
+  outline-color: var(--soft-paper);
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+nav button,
+.tools button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  transition: background 0.12s, color 0.12s;
+}
+
+nav button {
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  color: color-mix(in srgb, var(--soft-paper) 85%, transparent);
+}
+
+nav button:hover,
+.tools button:hover {
+  background: color-mix(in srgb, var(--soft-paper) 12%, transparent);
+  color: var(--soft-paper);
+}
+
+nav button[aria-selected="true"] {
+  background: var(--soft-paper);
+  color: var(--teal);
+  font-weight: 500;
+  box-shadow: var(--shadow);
+}
+
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.tools button {
+  width: 36px;
+  height: 36px;
+  color: color-mix(in srgb, var(--soft-paper) 85%, transparent);
+}
+
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--warm-mist);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--soft-paper);
+  color: var(--graphite);
+  font: 500 11px/1 var(--font);
+}
+
+/* lista */
+
+#list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 10px 2px 10px 12px; /* 2px + 10px da barra = 12px */
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--warm-mist) content-box;
+}
+
+/* card de grupo: cabeçalho recolhível e as portas dentro dele */
+
+.card {
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--warm-mist);
+  border-radius: 16px;
+  background: var(--soft-paper);
+}
+
+.ghead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  padding: 0 14px 0 10px;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ghead:hover {
+  background: var(--tint);
+}
+
+/* foco: anel em volta do card inteiro, fora da borda */
+.ghead:focus-visible {
+  outline: none;
+  background: var(--tint);
+}
+
+.card:has(.ghead:focus-visible) {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+/* seta do grupo numa caixa fixa, centralizada */
+.chev {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.chev {
+  color: var(--graphite);
+  transition: rotate 0.15s;
+}
+
+.ghead[aria-expanded="true"] .chev {
+  rotate: 90deg;
+}
+
+
+.gname {
+  font-weight: 500;
+}
+
+.gpath {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gpath,
+.gmeta,
+.gcount {
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+/* "● 15 na rede", igual à coluna Rede das linhas */
+.gmeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gmeta::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+
+/* total de portas do grupo em pílula */
+.gcount {
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ghead + .rows {
+  border-top: 1px solid var(--warm-mist);
+}
+
+/* atividade: hora · bolinha · "projeto abriu a porta 3000" */
+
+.event {
+  display: grid;
+  grid-template-columns: 40px 8px minmax(0, 1fr) 26px;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 42px;
+  padding: 0 10px 0 14px;
+  font-size: 13px;
+}
+
+.event + .event {
+  border-top: 1px solid var(--warm-mist);
+}
+
+.etime {
+  color: var(--graphite);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.edot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.edot.open {
+  background: var(--teal);
+}
+
+.edot.close {
+  box-shadow: inset 0 0 0 2px var(--stone);
+}
+
+.etext {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--graphite);
+}
+
+.etext b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.eport {
+  font-variant-numeric: tabular-nums;
+}
+
+.elink {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 10%, var(--soft-paper));
+  color: var(--teal);
+}
+
+.elink:hover {
+  background: var(--teal);
+  color: var(--soft-paper);
+}
+
+/* aba Atividade com novidade: pontinho no canto */
+nav button.badge {
+  position: relative;
+}
+
+nav button.badge::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--soft-paper);
+  box-shadow: 0 0 0 2px var(--teal);
+}
+
+/* paginação no pé do card */
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 8px 0 14px;
+  border-top: 1px solid var(--warm-mist);
+  font-size: 12px;
+  color: var(--graphite);
+  font-variant-numeric: tabular-nums;
+}
+
+.pbtns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pnum {
+  min-width: 40px;
+  text-align: center;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.pbtns button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ink);
+}
+
+.pbtns button:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+.pbtns button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* linha de porta (dentro do card: sem borda própria) */
+
+/* cabeçalho de colunas da tabela */
+.cols {
+  display: grid;
+  grid-template-columns: 54px 1fr auto;
+  column-gap: 14px;
+  padding: 8px 16px 6px 6px;
+  border-bottom: 1px solid var(--warm-mist);
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.cols span:first-child {
+  text-align: right;
+}
+
+.row + .row {
+  border-top: 1px solid var(--warm-mist);
+}
+
+.row:hover {
+  background: var(--tint);
+}
+
+/* aberta: fundo limpo para os blocos teal se destacarem */
+.row.on {
+  background: var(--soft-paper);
+}
+
+/* porta que acabou de abrir: um brilho teal que some */
+.row.fresh {
+  animation: fresh 2.4s ease-out;
+}
+
+@keyframes fresh {
+  from {
+    background: color-mix(in srgb, var(--teal) 16%, var(--soft-paper));
+  }
+}
+
+.row:has(.main:focus-visible) {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+
+.main:focus-visible {
+  outline: none;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  padding: 11px 8px 11px 6px;
+  text-align: left;
+}
+
+.port {
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.who {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.title,
+.sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.sub {
+  flex: none;
+  max-width: 45%;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--teal) 18%, transparent);
+  color: inherit;
+}
+
+/* coluna da direita: status de rede, trocado pelas ações no hover/foco */
+.side {
+  display: grid;
+  justify-items: end;
+  padding-right: 4px;
+}
+
+.side > * {
+  grid-area: 1 / 1;
+}
+
+.net {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  font-size: 12px;
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.net.on::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+
+/* ações: bolinhas teal claras; a que está sob o mouse fica teal cheio */
+.actions {
+  visibility: hidden;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.row:is(:hover, :focus-within, .on) .actions {
+  visibility: visible;
+}
+
+.row:is(:hover, :focus-within, .on) .net {
+  visibility: hidden;
+}
+
+.actions > * {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 10%, var(--soft-paper));
+  color: var(--teal);
+  transition: background 0.12s, color 0.12s;
+}
+
+.actions button:is(:hover, :focus-visible):not([aria-disabled="true"]) {
+  background: var(--teal);
+  color: var(--soft-paper);
+}
+
+.actions button[aria-disabled="true"] {
+  background: color-mix(in srgb, var(--ink) 5%, var(--soft-paper));
+  color: var(--stone);
+  cursor: default;
+}
+
+.actions button.armed,
+.actions button.armed:hover {
+  width: auto;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--teal);
+  color: var(--soft-paper);
+  font-size: 12px;
+  font-weight: 500;
+  animation: pop 0.14s ease-out;
+}
+
+@keyframes pop {
+  from {
+    scale: 0.9;
+    opacity: 0;
+  }
+}
+
+/* detalhes: blocos de números + linhas com ação */
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 12px 12px;
+  cursor: default;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--teal) 14%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--teal) 6%, var(--soft-paper));
+}
+
+.tile span {
+  font-size: 11.5px;
+  color: var(--teal);
+}
+
+.tile b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) 24px;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 36px;
+  font-size: 12px;
+}
+
+.fact + .fact {
+  border-top: 1px solid var(--warm-mist);
+}
+
+.flabel {
+  color: var(--graphite);
+}
+
+.fvalue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+  cursor: text;
+}
+
+.fvalue.mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.copy {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--graphite);
+}
+
+.copy:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+
+.copy.done {
+  color: var(--teal);
+}
+
+/* "a porta está livre" na busca */
+
+.free {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--teal) 8%, var(--soft-paper));
+  color: var(--teal);
+  animation: rise 0.25s ease-out;
+}
+
+.free b {
+  display: block;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.free span {
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+/* vazio: tudo centralizado, ícone num círculo teal claro */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  margin: auto 0;
+  padding: 0 28px;
+  text-align: center;
+  animation: rise 0.25s ease-out;
+}
+
+.empty .badge {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--teal) 10%, var(--soft-paper));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--teal) 18%, transparent);
+  color: var(--teal);
+}
+
+.empty p {
+  margin: 0;
+  color: var(--graphite);
+  text-wrap: balance;
+}
+
+.empty .etitle {
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.empty button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.empty .fill {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: var(--teal);
+  color: var(--soft-paper);
+  transition: background 0.12s;
+}
+
+.empty .fill:hover {
+  background: color-mix(in srgb, var(--teal) 88%, var(--ink));
+}
+
+.empty .ghost {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--teal);
+}
+
+.empty .ghost:hover {
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+}
+
+/* pastas */
+
+footer[hidden] {
+  display: none;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 87px;
+  overflow-y: auto;
+  padding: 12px 16px;
+  border-top: 1px solid var(--warm-mist);
+  font-size: 12px;
+}
+
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--warm-mist);
+  border-radius: 999px;
+  background: var(--soft-paper);
+}
+
+.chip > svg {
+  color: var(--graphite);
+}
+
+.chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: var(--graphite);
+}
+
+.chip button:hover {
+  color: var(--ink);
+}
+
+
+
+/* aviso: pílula clara no rodapé, ícone teal (ok) ou tinta (erro) */
+
+#toast {
+  position: fixed;
+  left: 72px; /* depois da barra lateral */
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
+  width: fit-content;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 6px;
+  border: 1px solid var(--warm-mist);
+  border-radius: 999px;
+  background: var(--soft-paper);
+  color: var(--ink);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12), var(--shadow);
+  font-size: 13px;
+  translate: 0 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s, translate 0.15s;
+}
+
+#toast.on {
+  translate: 0 0;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ticon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--teal);
+  color: var(--soft-paper);
+}
+
+#toast.error {
+  border-radius: 14px;
+}
+
+/* erro: o próprio ícone já é um círculo, sem fundo extra */
+#toast.error .ticon {
+  background: none;
+  color: var(--danger);
+}
+
+.ttext {
+  padding-right: 4px;
+  text-wrap: pretty;
+}
+
+#toast button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--graphite);
+}
+
+#toast button:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition-duration: 0s !important;
+    animation: none !important;
+  }
+}
+
+/* paleta de busca */
+
+#palette {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  padding: 56px 14px 14px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  animation: fade 0.12s ease-out;
+}
+
+#palette[hidden] {
+  display: none;
+}
+
+.pal {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--warm-mist);
+  border-radius: 16px;
+  background: var(--soft-paper);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  animation: rise 0.16s ease-out;
+}
+
+.pinput {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--warm-mist);
+  color: var(--graphite);
+}
+
+.pinput input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  outline: none;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.pinput input::placeholder {
+  color: var(--graphite);
+}
+
+#presults {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.plabel {
+  padding: 6px 10px 4px;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.pitem {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.pitem .port {
+  width: 50px;
+  flex: none;
+}
+
+.pitem .who {
+  flex: 1;
+}
+
+.pitem.sel {
+  background: color-mix(in srgb, var(--teal) 9%, var(--soft-paper));
+  box-shadow: inset 3px 0 0 var(--teal);
+}
+
+/* esperando o segundo Ctrl+⌫: a linha toda fica vermelha */
+.pitem.armed,
+.pitem.armed.sel {
+  background: color-mix(in srgb, var(--danger) 9%, var(--soft-paper));
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.pwarn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  animation: pop 0.14s ease-out;
+}
+
+.pwarn kbd {
+  min-width: 18px;
+  height: 18px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.pwarn kbd:first-of-type {
+  margin-left: 4px;
+}
+
+.pnone {
+  padding: 18px 10px;
+  color: var(--graphite);
+}
+
+#presults .free {
+  margin: 0 0 6px;
+}
+
+.phints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--warm-mist);
+  font-size: 11.5px;
+  color: var(--graphite);
+}
+
+.phints span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.phints kbd {
+  height: 18px;
+  min-width: 18px;
+  margin-right: 1px;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* tooltip do projeto (montado em app.js): balão escuro, posição calculada na hora */
+
+#tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--soft-paper);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  font: 500 12px/1.35 var(--font);
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+#tip.on {
+  opacity: 1;
+}

@@ -1,0 +1,675 @@
+const { invoke } = window.__TAURI__.core;
+
+const $ = (sel) => document.querySelector(sel);
+
+// Cria elementos sem innerHTML: nomes de processo e linhas de comando são texto de terceiros.
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in el ? (el[k] = v) : el.setAttribute(k, v);
+  el.append(...kids.flat().filter((k) => k != null && k !== false));
+  return el;
+}
+
+// Ícones próprios do dockinha (ui/icons, estilo Clean: grade 24, traço 1,5).
+// O traço é compensado pelo tamanho para dar ~1,4px reais na tela: o 2 da grade
+// de 24 vira pouco mais de 1px em 14px e borra.
+const icon = (name, size = 16) => {
+  const stroke = Math.min(2.6, Math.max(2, (1.4 * 24) / size)).toFixed(2);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_SET[name]}</svg>`;
+};
+const ICON = {
+  browser: icon("external", 14),
+  folderOpen: icon("folder-open", 14),
+  stop: icon("power", 14),
+  copy: icon("copy", 14),
+  check: icon("check", 14),
+  chevron: icon("chevron-right", 15),
+  chevronLeft: icon("chevron-left", 15),
+  remove: icon("x", 12),
+  close: icon("x", 14),
+  folder: icon("folder", 15),
+  folderSmall: icon("folder", 14),
+  server: icon("server", 15),
+  folderPlusBig: icon("folder-plus", 28),
+  coffee: icon("coffee", 28),
+  historyBig: icon("history", 28),
+  alert: icon("badge-alert", 22),
+  circleCheck: icon("badge-check", 22),
+};
+
+// Ícones fixos do HTML: <span data-icon="nome" data-size="16">
+for (const el of document.querySelectorAll("[data-icon]")) el.outerHTML = icon(el.dataset.icon, +el.dataset.size || 16);
+
+const mine = (p) => p.dev || p.folder != null;
+const FILTER = { folder: (p) => p.folder != null, dev: mine, all: () => true };
+
+const EMPTY = {
+  folder: "Nenhum projeto das suas pastas está usando uma porta agora.",
+  dev: "Nenhum servidor de desenvolvimento rodando agora.",
+  all: "Nenhuma porta aberta neste computador.",
+};
+
+let folders = JSON.parse(localStorage.folders || "[]");
+let tab = localStorage.tab || "dev";
+const PAGE = 10; // portas por página em cada card
+let pages = {}; // página atual de cada card
+let fold = JSON.parse(localStorage.fold || "{}"); // grupos abertos/fechados
+let ports = [];
+let lanIp = null;
+let query = "";
+let open = null; // linha com os detalhes abertos
+let armed = null; // linha esperando o segundo clique em "Encerrar?"
+let copied = null; // linha cujo endereço acabou de ser copiado
+let seen = null; // portas da leitura anterior (chave -> porta), para achar o que mudou
+let activity = []; // linha do tempo das portas de dev: { at, kind: "open" | "close", port }
+let activitySeen = Number(localStorage.activitySeen || 0); // até quando a pessoa já viu
+let fresh = new Set(); // portas que acabaram de abrir
+let armTimer, toastTimer, drawn;
+
+const key = (p) => `${p.port}-${p.pid}`;
+const baseName = (path) => path.split(/[\\/]/).filter(Boolean).pop();
+const groupOpen = (k) => fold[k] ?? k !== "system"; // "Sistema e serviços" começa fechado
+
+// Avisos somem em 3 s; erros ficam até a pessoa fechar.
+function toast(text, error) {
+  const el = $("#toast");
+  const close = () => el.classList.remove("on");
+  el.className = error ? "error" : "";
+  el.replaceChildren(
+    ...h(
+      "div",
+      {},
+      h("span", { className: "ticon", innerHTML: error ? ICON.alert : ICON.check }),
+      h("span", { className: "ttext", textContent: text }),
+      error && h("button", { "aria-label": "Fechar aviso", innerHTML: ICON.close, onclick: close }),
+    ).childNodes,
+  );
+  void el.offsetWidth; // reinicia a animação de entrada
+  el.classList.add("on");
+  clearTimeout(toastTimer);
+  if (!error) toastTimer = setTimeout(close, 3000);
+}
+
+const act = (promise) => promise.catch((e) => toast(String(e), true));
+
+function memory(bytes) {
+  const mb = bytes / 1048576;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1).replace(".", ",")} GB` : `${Math.round(mb)} MB`;
+}
+
+function since(started) {
+  const min = Math.max(0, Math.floor(Date.now() / 60000 - started / 60));
+  if (min < 1) return "menos de um minuto";
+  if (min < 60) return `${min} min`;
+  if (min < 1440) return `${Math.floor(min / 60)} h ${min % 60} min`;
+  const days = Math.floor(min / 1440);
+  return days === 1 ? "1 dia" : `${days} dias`;
+}
+
+async function refresh() {
+  [ports, lanIp] = await Promise.all([invoke("scan", { folders }), invoke("lan_ip")]);
+  const now = new Map(ports.map((p) => [key(p), p]));
+  if (seen) {
+    const added = [...now.keys()].filter((k) => !seen.has(k));
+    if (added.length) {
+      added.forEach((k) => fresh.add(k));
+      setTimeout(() => (added.forEach((k) => fresh.delete(k)), render()), 2400);
+    }
+    const at = Date.now();
+    const events = [
+      ...added.map((k) => ({ at, kind: "open", port: now.get(k) })),
+      ...[...seen.keys()].filter((k) => !now.has(k)).map((k) => ({ at, kind: "close", port: seen.get(k) })),
+    ].filter((e) => mine(e.port));
+    activity = [...events, ...activity].slice(0, 100);
+  }
+  seen = now;
+  render();
+}
+
+function setTab(next) {
+  tab = localStorage.tab = next;
+  render();
+}
+
+function setFolders(next) {
+  folders = next;
+  localStorage.folders = JSON.stringify(folders);
+  refresh();
+}
+
+function toggleGroup(k) {
+  fold[k] = !groupOpen(k);
+  localStorage.fold = JSON.stringify(fold);
+  render();
+}
+
+async function addFolder() {
+  const path = await invoke("pick_folder");
+  if (!path) return;
+  tab = localStorage.tab = "folder";
+  setFolders(folders.includes(path) ? folders : [...folders, path]);
+}
+
+async function kill(p) {
+  if (armed !== key(p)) {
+    armed = key(p);
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => ((armed = null), render()), 3000);
+    return render();
+  }
+  armed = null;
+  await act(invoke("kill", { port: p.port, pid: p.pid }).then(() => toast(`Porta ${p.port} encerrada`)));
+  setTimeout(refresh, 300);
+}
+
+// copia e marca o botão (id) com um check por 1,5 s
+async function copy(text, id) {
+  await act(navigator.clipboard.writeText(text));
+  copied = id;
+  render();
+  setTimeout(() => ((copied = null), render()), 1500);
+}
+
+// Destaca o trecho buscado sem montar HTML com texto de terceiros.
+function marked(text) {
+  const i = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (i < 0) return [text];
+  return [text.slice(0, i), h("mark", { textContent: text.slice(i, i + query.length) }), text.slice(i + query.length)];
+}
+
+function row(p) {
+  const k = key(p);
+  const isOpen = open === k;
+  const isArmed = armed === k;
+  const title = p.project || p.stack || p.name;
+  const sub = [p.stack, p.name].find((s) => s && s !== title) || `PID ${p.pid}`;
+
+  const main = h(
+    "button",
+    {
+      className: "main",
+      "data-id": `${k}:main`,
+      "aria-expanded": isOpen,
+      onclick: () => ((open = isOpen ? null : k), render()),
+    },
+    h("span", { className: "port" }, marked(String(p.port))),
+    h(
+      "span",
+      { className: "who" },
+      h("span", { className: "title" }, marked(title)),
+      h("span", { className: "sub" }, marked(sub)),
+    ),
+  );
+  // a coluna "Rede" vira as ações no hover/foco
+  const net = h("span", { className: p.exposed ? "net on" : "net", textContent: p.exposed ? "Na rede" : "Só local" });
+
+  const button = (id, label, html, onclick, className = "") =>
+    h("button", { className, "data-id": `${k}:${id}`, "data-tip": label, "aria-label": label, innerHTML: html, onclick });
+  const off = (label, html) => h("button", { "aria-disabled": "true", "data-tip": label, "aria-label": label, innerHTML: html });
+
+  const actions = h(
+    "div",
+    { className: "actions" },
+    isArmed
+      ? button("kill", `Confirmar: encerrar a porta ${p.port}`, "Encerrar?", () => kill(p), "armed")
+      : [
+          button("browser", `Abrir localhost:${p.port} no navegador`, ICON.browser, () =>
+            act(invoke("open_browser", { port: p.port })),
+          ),
+          p.root
+            ? button("folder", "Abrir a pasta do projeto", ICON.folderOpen, () =>
+                act(invoke("open_folder", { path: p.root })),
+              )
+            : off("Sem pasta de projeto", ICON.folderOpen),
+          p.pid > 4
+            ? button("kill", `Encerrar a porta ${p.port}`, ICON.stop, () => kill(p))
+            : off("Porta do sistema: não dá para encerrar", ICON.stop),
+        ],
+  );
+
+  // detalhes: três números em blocos e, embaixo, linhas com uma ação cada
+  const tile = (label, value) =>
+    h("div", { className: "tile" }, h("span", { textContent: label }), h("b", { textContent: value || "—" }));
+  const copyBtn = (field, text, label) => {
+    const id = `${k}:${field}`;
+    const done = copied === id;
+    return h("button", {
+      className: done ? "copy done" : "copy",
+      "data-id": id,
+      "aria-label": label,
+      "data-tip": done ? "Copiado" : label,
+      innerHTML: done ? ICON.check : ICON.copy,
+      onclick: () => copy(text, id),
+    });
+  };
+  const line = (label, value, action, mono = true) =>
+    h(
+      "div",
+      { className: "fact" },
+      h("span", { className: "flabel", textContent: label }),
+      h("span", { className: mono ? "fvalue mono" : "fvalue", "data-tip": value, textContent: value }),
+      action || h("span"),
+    );
+  const remote = p.exposed && lanIp ? `${lanIp}:${p.port}` : null;
+
+  const details = h(
+    "div",
+    { className: "details" },
+    h(
+      "div",
+      { className: "tiles" },
+      tile("Memória", p.memory && memory(p.memory)),
+      tile("Rodando", p.started && since(p.started)),
+      tile("PID", String(p.pid)),
+    ),
+    h(
+      "div",
+      { className: "facts" },
+      line("Endereço", `localhost:${p.port}`, copyBtn("url", `http://localhost:${p.port}`, "Copiar endereço")),
+      line(
+        "Rede",
+        remote || (p.exposed ? "Visível na rede" : "Só neste computador"),
+        remote && copyBtn("lan", `http://${remote}`, "Copiar endereço na rede"),
+        !!remote,
+      ),
+      p.root &&
+        line(
+          "Pasta",
+          p.root,
+          h("button", {
+            className: "copy",
+            "data-id": `${k}:dir`,
+            "aria-label": "Abrir a pasta",
+            "data-tip": "Abrir a pasta",
+            innerHTML: ICON.folderSmall,
+            onclick: () => act(invoke("open_folder", { path: p.root })),
+          }),
+        ),
+      p.cmd && line("Comando", p.cmd, copyBtn("cmd", p.cmd, "Copiar comando")),
+    ),
+  );
+
+  return h(
+    "article",
+    { className: ["row", (isOpen || isArmed) && "on", fresh.has(k) && "fresh"].filter(Boolean).join(" ") },
+    h("div", { className: "head" }, main, h("div", { className: "side" }, net, actions)),
+    isOpen && details,
+  );
+}
+
+// Card recolhível: cabeçalho e, dentro dele, as portas (sem cards próprios).
+function card(id, { name, path = "", meta = "" }, items) {
+  if (!items.length) return [];
+  const isOpen = !name || groupOpen(id);
+  const pageCount = Math.ceil(items.length / PAGE);
+  const page = Math.min(pages[id] ?? 0, pageCount - 1); // o grupo pode ter encolhido
+  return h(
+    "section",
+    { className: "card" },
+    name &&
+      h(
+        "button",
+        { className: "ghead", "data-id": `g:${id}`, "aria-expanded": isOpen, onclick: () => toggleGroup(id) },
+        h("span", { className: "chev", innerHTML: ICON.chevron }),
+        h("span", { className: "gname", textContent: name }),
+        h("span", { className: "gpath", textContent: path, "data-tip": path }),
+        meta && h("span", { className: "gmeta", textContent: meta }),
+        h("span", { className: "gcount", textContent: items.length, "data-tip": `${items.length} ${items.length === 1 ? "porta" : "portas"} no grupo` }),
+      ),
+    isOpen &&
+      h(
+        "div",
+        { className: "rows" },
+        h("div", { className: "cols", "aria-hidden": "true" }, h("span", { textContent: "Porta" }), h("span", { textContent: "Projeto" }), h("span", { textContent: "Rede" })),
+        items.slice(page * PAGE, (page + 1) * PAGE).map(row),
+        pageCount > 1 &&
+          h(
+            "div",
+            { className: "pager" },
+            h("span", {
+              textContent: `${page * PAGE + 1}–${Math.min((page + 1) * PAGE, items.length)} de ${items.length}`,
+            }),
+            h(
+              "div",
+              { className: "pbtns" },
+              h("button", {
+                "data-id": `pg:${id}:prev`,
+                "aria-label": "Página anterior",
+                innerHTML: ICON.chevronLeft,
+                disabled: page === 0,
+                onclick: () => setPage(id, page - 1),
+              }),
+              h("span", { className: "pnum", textContent: `${page + 1} / ${pageCount}` }),
+              h("button", {
+                "data-id": `pg:${id}:next`,
+                "aria-label": "Próxima página",
+                innerHTML: ICON.chevron,
+                disabled: page === pageCount - 1,
+                onclick: () => setPage(id, page + 1),
+              }),
+            ),
+          ),
+      ),
+  );
+}
+
+function setPage(id, n) {
+  pages[id] = n;
+  open = null;
+  render();
+}
+
+function empty(icon, title, text, ...buttons) {
+  return h(
+    "div",
+    { className: "empty" },
+    icon && h("span", { className: "badge", innerHTML: icon }),
+    h("div", {}, h("p", { className: "etitle", textContent: title }), h("p", { textContent: text })),
+    ...buttons,
+  );
+}
+
+function activityList() {
+  if (tab === "activity" && activity[0] && activity[0].at > activitySeen) {
+    activitySeen = activity[0].at;
+    localStorage.activitySeen = activitySeen;
+  }
+  if (!activity.length)
+    return [empty(ICON.historyBig, "Nada mudou ainda", "Quando um servidor de desenvolvimento abrir ou fechar uma porta, aparece aqui.")];
+  const time = (t) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return [
+    h(
+      "section",
+      { className: "card" },
+      h(
+        "div",
+        { className: "rows" },
+        activity.map(({ at, kind, port: p }) =>
+          h(
+            "div",
+            { className: "event" },
+            h("span", { className: "etime", textContent: time(at) }),
+            h("span", { className: `edot ${kind}` }),
+            h(
+              "span",
+              { className: "etext" },
+              h("b", { textContent: p.project || p.stack || p.name }),
+              ` ${kind === "open" ? "abriu" : "fechou"} a porta `,
+              h("b", { className: "eport", textContent: p.port }),
+            ),
+            kind === "open" &&
+              ports.some((q) => key(q) === key(p)) &&
+              h("button", {
+                className: "elink",
+                "data-tip": `Abrir localhost:${p.port}`,
+                "aria-label": `Abrir localhost:${p.port} no navegador`,
+                innerHTML: ICON.browser,
+                onclick: () => act(invoke("open_browser", { port: p.port })),
+              }),
+          ),
+        ),
+      ),
+    ),
+  ];
+}
+
+function list() {
+  if (tab === "activity") return activityList();
+  const shown = ports.filter(FILTER[tab]);
+  if (!shown.length) {
+    const noFolder = tab === "folder" && !folders.length;
+    const dev = ports.filter(mine).length;
+    return [
+      noFolder
+        ? empty(ICON.folderPlusBig, "Nenhuma pasta ainda", "Escolha a pasta onde ficam seus projetos para ver as portas que eles abriram.",
+            h("button", { className: "fill", "data-id": "pick", textContent: "Escolher pasta", onclick: addFolder }))
+        : empty(ICON.coffee, "Tudo calmo por aqui", EMPTY[tab],
+            tab === "folder" && dev > 0 &&
+              h("button", { className: "ghost", "data-id": "godev", textContent: `Ver aba Dev (${dev})`, onclick: () => setTab("dev") })),
+    ];
+  }
+  if (tab === "dev") return [card("dev", {}, shown)];
+  if (tab === "folder") {
+    return folders.flatMap((folder) =>
+      card(`f:${folder}`, { name: baseName(folder), path: folder }, shown.filter((p) => p.folder === folder)),
+    );
+  }
+  // Tudo: os seus em cima, o que é do sistema recolhido embaixo
+  const system = shown.filter((p) => !mine(p));
+  const onNetwork = system.filter((p) => p.exposed).length;
+  return [
+    card("yours", { name: "Seus projetos" }, shown.filter(mine)),
+    card("system", { name: "Sistema e serviços", meta: onNetwork ? `${onNetwork} na rede` : "" }, system),
+  ].flat();
+}
+
+function render() {
+  if (!$("#palette").hidden) renderPalette();
+  // A cada leitura só a memória muda; redesenhar à toa derrubaria foco e hover.
+  const quiet = ports.map((p) => (open === key(p) ? p : { ...p, memory: 0 }));
+  const state = JSON.stringify([tab, folders, fold, pages, query, open, armed, copied, [...fresh], lanIp, activity.length, activitySeen, quiet]);
+  if (state === drawn) return;
+  drawn = state;
+  const focused = document.activeElement?.dataset.id;
+
+  for (const btn of document.querySelectorAll("nav button")) {
+    btn.ariaSelected = btn.dataset.tab === tab;
+    if (btn.dataset.tab === "activity") {
+      const unseen = activity.filter((e) => e.at > activitySeen).length;
+      btn.classList.toggle("badge", unseen > 0 && tab !== "activity");
+      btn.dataset.tip = unseen && tab !== "activity" ? `Atividade · ${unseen} ${unseen === 1 ? "novidade" : "novidades"}` : "Atividade";
+      continue;
+    }
+    const n = ports.filter(FILTER[btn.dataset.tab]).length;
+    btn.dataset.tip = `${btn.ariaLabel} · ${n} ${n === 1 ? "porta" : "portas"}`;
+  }
+
+  $("#list").replaceChildren(...list().filter(Boolean));
+
+  $("#folders").hidden = !folders.length;
+  $("#folders").replaceChildren(
+    ...folders.map((path) =>
+      h(
+        "span",
+        { className: "chip", "data-tip": path },
+        h("span", { innerHTML: ICON.folderSmall }).firstChild,
+        h("span", { textContent: baseName(path) }),
+        h("button", {
+          "data-id": `rm:${path}`,
+          "aria-label": `Parar de acompanhar ${path}`,
+          innerHTML: ICON.remove,
+          onclick: () => setFolders(folders.filter((f) => f !== path)),
+        }),
+      ),
+    ),
+  );
+
+  if (focused) document.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+}
+
+for (const btn of document.querySelectorAll("nav button")) btn.onclick = () => setTab(btn.dataset.tab);
+
+// Paleta de busca: abre com "/", Ctrl+K, clique no campo ou Ctrl+Alt+P de qualquer lugar.
+
+let sel = 0; // resultado selecionado
+
+function paletteHits() {
+  const q = query.toLowerCase();
+  if (!q) return ports.filter(mine).sort((a, b) => a.port - b.port);
+  const hits = ports.filter((p) =>
+    [String(p.port), p.project, p.stack, p.name].some((s) => s && s.toLowerCase().includes(q)),
+  );
+  // porta exata, porta que começa com o número, o resto
+  const rank = (p) => (String(p.port) === query ? 0 : String(p.port).startsWith(query) ? 1 : 2);
+  return hits.sort((a, b) => rank(a) - rank(b) || a.port - b.port);
+}
+
+function renderPalette() {
+  const hits = paletteHits();
+  sel = Math.min(sel, Math.max(0, hits.length - 1));
+  const n = Number(query);
+  const free =
+    /^\d{1,5}$/.test(query) && n >= 1 && n <= 65535 && !ports.some((p) => p.port === n) &&
+    h(
+      "div",
+      { className: "free" },
+      h("span", { innerHTML: ICON.circleCheck }).firstChild,
+      h("div", {}, h("b", { textContent: `A porta ${n} está livre` }), h("span", { textContent: "Nenhum programa está usando ela agora." })),
+    );
+  $("#presults").replaceChildren(
+    ...[
+      free,
+      !query && hits.length > 0 && h("div", { className: "plabel", textContent: "Portas de desenvolvimento" }),
+      ...hits.map((p, i) => {
+        const title = p.project || p.stack || p.name;
+        return h(
+          "div",
+          {
+            className: ["pitem", i === sel && "sel", armed === key(p) && "armed"].filter(Boolean).join(" "),
+            role: "option",
+            "aria-selected": i === sel,
+            id: `pi-${i}`,
+            onmousemove: () => sel !== i && ((sel = i), renderPalette()),
+            onclick: () => act(invoke("open_browser", { port: p.port })),
+          },
+          h("span", { className: "port" }, marked(String(p.port))),
+          h(
+            "span",
+            { className: "who" },
+            h("span", { className: "title" }, marked(title)),
+            p.stack && p.stack !== title && h("span", { className: "sub" }, marked(p.stack)),
+          ),
+          armed === key(p)
+            ? h(
+                "span",
+                { className: "pwarn" },
+                "Encerrar?",
+                h("kbd", { textContent: "Ctrl" }),
+                h("kbd", { textContent: "⌫" }),
+              )
+            : h("span", { className: p.exposed ? "net on" : "net", textContent: p.exposed ? "Na rede" : "Só local" }),
+        );
+      }),
+      !hits.length && !free && h("div", { className: "pnone", textContent: `Nada com "${query}".` }),
+    ].filter(Boolean),
+  );
+  $("#pq").setAttribute("aria-activedescendant", hits.length ? `pi-${sel}` : "");
+  $(`#pi-${sel}`)?.scrollIntoView({ block: "nearest" });
+}
+
+function openPalette() {
+  $("#palette").hidden = false;
+  $("#pq").value = query = "";
+  sel = 0;
+  renderPalette();
+  $("#pq").focus();
+}
+
+function closePalette() {
+  $("#palette").hidden = true;
+  query = "";
+  render();
+}
+
+$("#open-palette").onclick = openPalette;
+$("#add-folder").onclick = addFolder;
+$("#palette").onclick = (e) => e.target.id === "palette" && closePalette();
+$("#pq").addEventListener("input", (e) => {
+  query = e.target.value.trim().replace(/^:/, ""); // ":3000" também vale
+  sel = 0;
+  renderPalette();
+});
+
+$("#pq").addEventListener("keydown", (e) => {
+  const hits = paletteHits();
+  const p = hits[sel];
+  const move = (d) => {
+    e.preventDefault();
+    sel = (sel + d + hits.length) % hits.length;
+    renderPalette();
+  };
+  if (e.key === "ArrowDown" && hits.length) move(1);
+  else if (e.key === "ArrowUp" && hits.length) move(-1);
+  else if (e.key === "Enter" && p) act(invoke("open_browser", { port: p.port }));
+  else if (e.ctrlKey && e.key.toLowerCase() === "o" && p) {
+    e.preventDefault();
+    p.root ? act(invoke("open_folder", { path: p.root })) : toast("Essa porta não tem pasta de projeto.");
+  } else if (e.ctrlKey && e.key === "Backspace" && p && p.pid > 4) {
+    e.preventDefault();
+    kill(p);
+  }
+});
+
+addEventListener("keydown", (e) => {
+  const inPalette = !$("#palette").hidden;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    inPalette ? closePalette() : window.__TAURI__.window.getCurrentWindow().hide();
+  } else if (!inPalette && (e.key === "/" || e.code === "Slash" || (e.ctrlKey && e.key.toLowerCase() === "k"))) {
+    e.preventDefault();
+    openPalette();
+  }
+});
+
+window.__TAURI__.event.listen("palette", openPalette);
+
+addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("focus", refresh);
+// Aberta: lê a cada 2 s. Fechada: a cada 5 s, só para a Atividade não perder nada.
+// ponytail: leitura em segundo plano pelo webview; mover para uma thread em Rust se pesar.
+setInterval(() => document.hasFocus() && refresh(), 2000);
+setInterval(() => !document.hasFocus() && refresh(), 5000);
+refresh();
+
+// Tooltip do projeto: um balão só, posicionado na hora para não ser cortado
+// pelos cards nem sair da janela. Vale para qualquer elemento com data-tip.
+const tip = h("div", { id: "tip", role: "tooltip" });
+document.body.append(tip);
+let tipFor = null;
+let tipTimer;
+
+function showTip(el) {
+  if (el === tipFor || !el.dataset.tip) return;
+  hideTip();
+  tipFor = el;
+  tipTimer = setTimeout(() => {
+    if (!el.isConnected) return;
+    tip.textContent = el.dataset.tip;
+    const r = el.getBoundingClientRect();
+    const t = tip.getBoundingClientRect();
+    const gap = 8;
+    let side, x, y;
+    if (el.closest("aside")) {
+      side = "right";
+      x = r.right + gap;
+      y = r.top + r.height / 2 - t.height / 2;
+    } else {
+      side = r.top - t.height - gap >= 4 ? "top" : "bottom";
+      x = r.left + r.width / 2 - t.width / 2;
+      y = side === "top" ? r.top - t.height - gap : r.bottom + gap;
+    }
+    x = Math.max(6, Math.min(x, innerWidth - t.width - 6));
+    tip.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+    tip.dataset.side = side;
+    tip.classList.add("on");
+  }, 250);
+}
+
+function hideTip() {
+  clearTimeout(tipTimer);
+  tipFor = null;
+  tip.classList.remove("on");
+}
+
+document.addEventListener("pointerover", (e) => {
+  const el = e.target.closest?.("[data-tip]");
+  el ? showTip(el) : hideTip();
+});
+document.addEventListener("focusin", (e) => {
+  const el = e.target.closest?.("[data-tip]");
+  if (el?.matches(":focus-visible")) showTip(el);
+});
+document.addEventListener("focusout", hideTip);
+document.addEventListener("pointerdown", hideTip);
+document.addEventListener("scroll", hideTip, true);
+document.addEventListener("pointerleave", hideTip);

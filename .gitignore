@@ -1,0 +1,12 @@
+# compilação
+/target/
+/gen/
+
+# ferramentas locais do agente (skills instaladas)
+/.claude/
+/.agents/
+skills-lock.json
+
+# arquivos de trabalho do design
+*.zip
+/icone-tomada.svg
