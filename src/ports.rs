@@ -27,6 +27,8 @@ pub struct PortInfo {
     started: u64,
     /// por que não deve ser encerrado (None = pode encerrar)
     protected: Option<String>,
+    /// porta de um processo ancestral (quem abriu este), se ele também ouve em alguma
+    parent_port: Option<u16>,
 }
 
 // ponytail: heurística por nome de processo; `java`/`node` de apps que não são
@@ -310,6 +312,26 @@ pub fn scan(folders: &[String]) -> Vec<PortInfo> {
     );
     let home = std::env::home_dir();
 
+    // pid -> menor porta que ele segura, para achar o "processo principal" de um auxiliar
+    let mut port_of: BTreeMap<u32, u16> = BTreeMap::new();
+    for &(port, pid) in found.keys() {
+        port_of.entry(pid).and_modify(|p| *p = (*p).min(port)).or_insert(port);
+    }
+    let parent_port = |pid: u32| {
+        let mut cur = sys.process(Pid::from_u32(pid)).and_then(|p| p.parent());
+        for _ in 0..8 {
+            let pp = sys.process(cur?)?;
+            if let Some(&port) = port_of.get(&pp.pid().as_u32()) {
+                return Some(port);
+            }
+            if SHELLS.contains(&stem(pp.name()).as_str()) {
+                return None; // passou do terminal: daqui para cima não é mais o projeto
+            }
+            cur = pp.parent();
+        }
+        None
+    };
+
     found
         .into_iter()
         .map(|((port, pid), exposed)| {
@@ -362,6 +384,7 @@ pub fn scan(folders: &[String]) -> Vec<PortInfo> {
                 memory: p.map_or(0, |p| p.memory()),
                 started: p.map_or(0, |p| p.start_time()),
                 protected: protection(&sys, pid, port),
+                parent_port: parent_port(pid),
                 name,
             }
         })
@@ -457,6 +480,16 @@ mod tests {
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let port: u16 = line.trim().parse().unwrap();
+
+        // o filho aponta para a porta do pai (este teste), que também está ouvindo
+        let parent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let all = scan(&[]);
+        let me = all.iter().find(|p| p.port == port).expect("porta do filho");
+        // outros testes rodam em paralelo e também abrem portas neste processo:
+        // vale qualquer porta dele, não necessariamente a que abrimos aqui
+        let up = me.parent_port.expect("achou o processo pai");
+        assert!(all.iter().any(|p| p.port == up && p.pid == std::process::id()));
+        drop(parent);
 
         let mut sys = System::new();
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());

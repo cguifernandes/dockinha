@@ -38,6 +38,7 @@ const ICON = {
   starBig: icon("star", 28),
   play: icon("play", 14),
   conflict: icon("badge-alert", 14),
+  parent: icon("parent", 14),
   alert: icon("badge-alert", 22),
   circleCheck: icon("badge-check", 22),
 };
@@ -88,6 +89,26 @@ const DEFAULT_PORT = {
   Angular: 4200, Expo: 8081, Metro: 8081, Storybook: 6006, Django: 8000, FastAPI: 8000, Uvicorn: 8000,
   Laravel: 8000, Flask: 5000,
 };
+// Processo principal de um auxiliar protegido (ADB, DevTools...): quem o abriu, se
+// também segura uma porta; senão, outra porta do mesmo projeto que pode ser encerrada.
+function ownerOf(p) {
+  if (!p.protected) return null;
+  const up = p.parent_port != null && ports.find((q) => q.port === p.parent_port && !q.protected);
+  return up || ports.find((q) => q !== p && !q.protected && samePath(q.root, p.root)) || null;
+}
+
+let jumpTo = null; // chave da porta para onde "ir até o principal" mandou
+
+// Leva até a porta: troca de aba se ela não aparece na atual, abre o grupo e a
+// página certa, abre os detalhes e dá o brilho de "olha aqui".
+function goTo(p) {
+  if (tab === "activity" || tab === "favorites" || !FILTER[tab](p)) tab = localStorage.tab = "all";
+  jumpTo = open = key(p);
+  fresh.add(jumpTo);
+  setTimeout(() => (fresh.delete(key(p)), render()), 2400);
+  render();
+}
+
 function conflictOf(p) {
   const d = DEFAULT_PORT[p.stack];
   if (!d || p.port <= d || p.port > d + 10) return null;
@@ -258,6 +279,7 @@ function row(p) {
   const title = p.project || p.stack || p.name;
   const sub = [p.stack, p.name].find((s) => s && s !== title) || `PID ${p.pid}`;
   const conflict = conflictOf(p);
+  const owner = ownerOf(p);
 
   const main = h(
     "button",
@@ -302,7 +324,10 @@ function row(p) {
                 act(invoke("open_folder", { path: p.root })),
               )
             : off("Sem pasta de projeto", ICON.folderOpen),
-          p.protected
+          p.protected && owner
+            ? button("owner", `${p.protected}
+Ir até o processo principal (:${owner.port} · ${nameOf(owner)})`, ICON.parent, () => goTo(owner), "owner")
+            : p.protected
             ? off(p.protected, ICON.stop)
             : button("kill", `Encerrar a porta ${p.port}`, ICON.stop, () => kill(p)),
         ],
@@ -353,7 +378,21 @@ function row(p) {
         remote && copyBtn("lan", `http://${remote}`, "Copiar endereço na rede"),
         !!remote,
       ),
-      p.protected && line("Proteção", p.protected, h("span", { className: "shield", innerHTML: ICON.conflict }), false),
+      p.protected &&
+        line(
+          "Proteção",
+          p.protected,
+          owner
+            ? h("button", {
+                className: "free-btn go",
+                "data-id": `${k}:owner`,
+                "data-tip": `Abrir o processo principal (${nameOf(owner)}) para ver se pode encerrar`,
+                textContent: `Ir para :${owner.port}`,
+                onclick: () => goTo(owner),
+              })
+            : h("span", { className: "shield", innerHTML: ICON.conflict }),
+          false,
+        ),
       p.root &&
         line(
           "Pasta",
@@ -408,6 +447,11 @@ function row(p) {
 // Card recolhível: cabeçalho e, dentro dele, as portas (sem cards próprios).
 function card(id, { name, path = "", meta = "" }, items) {
   if (!items.length) return [];
+  const target = jumpTo ? items.findIndex((p) => key(p) === jumpTo) : -1;
+  if (target >= 0) {
+    if (name && !groupOpen(id)) fold[id] = true;
+    pages[id] = Math.floor(target / PAGE);
+  }
   const isOpen = !name || groupOpen(id);
   const pageCount = Math.ceil(items.length / PAGE);
   const page = Math.min(pages[id] ?? 0, pageCount - 1); // o grupo pode ter encolhido
@@ -666,6 +710,12 @@ function render() {
   );
 
   if (focused) document.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+  if (jumpTo) {
+    const el = document.querySelector(`[data-id="${CSS.escape(jumpTo)}:main"]`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.focus({ preventScroll: true });
+    jumpTo = null;
+  }
 }
 
 for (const btn of document.querySelectorAll("nav button")) btn.onclick = () => setTab(btn.dataset.tab);

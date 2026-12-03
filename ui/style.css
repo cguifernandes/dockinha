@@ -353,6 +353,21 @@ kbd {
   color: var(--stone);
 }
 
+/* "ir até o principal": mesma pílula, em teal */
+.free-btn.go {
+  background: color-mix(in srgb, var(--teal) 10%, var(--soft-paper));
+  color: var(--teal);
+}
+
+.free-btn.go:hover {
+  background: var(--teal);
+  color: var(--soft-paper);
+}
+
+#tip {
+  white-space: pre-line;
+}
+
 /* conflito: alerta ao lado do nome e botão para liberar a porta padrão */
 
 .conflict {
