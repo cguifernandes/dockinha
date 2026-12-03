@@ -31,7 +31,7 @@ Você precisa de:
 - WebView2, que já vem no Windows 11
 
 ```powershell
-git clone <url-do-repositório>
+git clone https://github.com/cguifernandes/dockinha.git
 cd dockinha
 cargo run --release
 ```

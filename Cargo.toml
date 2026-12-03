@@ -5,6 +5,7 @@ edition = "2024"
 description = "App de bandeja que mostra as portas abertas, de qual projeto é cada uma, e deixa encerrar, abrir ou iniciar com um clique."
 license = "MIT"
 readme = "README.md"
+repository = "https://github.com/cguifernandes/dockinha"
 keywords = ["ports", "tray", "developer-tools", "tauri"]
 categories = ["development-tools"]
 
