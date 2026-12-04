@@ -1006,6 +1006,26 @@ footer {
   pointer-events: auto;
 }
 
+#toast .taction {
+  width: auto;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--teal);
+  color: var(--soft-paper);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#toast .taction:hover {
+  background: var(--teal);
+  color: var(--soft-paper);
+  filter: brightness(1.1);
+}
+
 .ticon {
   display: grid;
   place-items: center;

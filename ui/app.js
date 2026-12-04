@@ -120,7 +120,8 @@ const baseName = (path) => path.split(/[\\/]/).filter(Boolean).pop();
 const groupOpen = (k) => fold[k] ?? k !== "system"; // "Sistema e serviços" começa fechado
 
 // Avisos somem em 3 s; erros ficam até a pessoa fechar.
-function toast(text, error) {
+// action: { label, onclick } vira um botão dentro do aviso
+function toast(text, error, action) {
   const el = $("#toast");
   const close = () => el.classList.remove("on");
   el.className = error ? "error" : "";
@@ -130,6 +131,7 @@ function toast(text, error) {
       {},
       h("span", { className: "ticon", innerHTML: error ? ICON.alert : ICON.check }),
       h("span", { className: "ttext", textContent: text }),
+      action && h("button", { className: "taction", textContent: action.label, onclick: () => (close(), action.onclick()) }),
       error && h("button", { "aria-label": "Fechar aviso", innerHTML: ICON.close, onclick: close }),
     ).childNodes,
   );
@@ -140,6 +142,21 @@ function toast(text, error) {
 }
 
 const act = (promise) => promise.catch((e) => toast(String(e), true));
+
+// Encerra portas; se o Windows negar, o aviso oferece repetir pedindo permissão (UAC)
+// só para elas, sem precisar abrir o dockinha inteiro como administrador.
+async function killPorts(list, done, admin = false) {
+  const results = await Promise.allSettled(list.map((p) => invoke("kill", { port: p.port, pid: p.pid, admin })));
+  setTimeout(refresh, 300);
+  const errors = results.map((r, i) => r.status === "rejected" && [String(r.reason), list[i]]).filter(Boolean);
+  if (!errors.length) return toast(done);
+  const denied = errors.filter(([e]) => e.startsWith("admin|"));
+  if (!denied.length) return toast(errors[0][0], true);
+  toast(denied[0][0].slice("admin|".length), true, {
+    label: "Encerrar como administrador",
+    onclick: () => killPorts(denied.map(([, p]) => p), done, true),
+  });
+}
 
 function memory(bytes) {
   const mb = bytes / 1048576;
@@ -225,8 +242,7 @@ async function kill(p) {
     return render();
   }
   armed = null;
-  await act(invoke("kill", { port: p.port, pid: p.pid }).then(() => toast(`Porta ${p.port} encerrada`)));
-  setTimeout(refresh, 300);
+  await killPorts([p], `Porta ${p.port} encerrada`);
 }
 
 function toggleFav(path) {
@@ -266,8 +282,7 @@ async function killProject(path, live) {
   }
   armed = null;
   const closable = live.filter((p) => !p.protected);
-  await act(Promise.all(closable.map((p) => invoke("kill", { port: p.port, pid: p.pid }))).then(() => toast(`${baseName(path)} encerrado`)));
-  setTimeout(refresh, 300);
+  await killPorts(closable, `${baseName(path)} encerrado`);
 }
 
 // copia e marca o botão (id) com um check por 1,5 s
@@ -585,8 +600,11 @@ function activityList() {
 }
 
 // Linha de um projeto: status, portas ou comando, e iniciar/encerrar/pasta/favorito.
+// portas auxiliares (ADB, DevTools) não contam como o projeto estar no ar
+const liveOf = (path) => ports.filter((p) => samePath(p.root, path) && !p.protected);
+
 function projectRow(path) {
-  const live = ports.filter((p) => samePath(p.root, path));
+  const live = liveOf(path);
   const on = live.length > 0;
   const isStarting = !on && starting.has(path);
   const k = `fav:${path}`;
@@ -656,7 +674,7 @@ function folderList() {
       empty(ICON.folderPlusBig, "Nenhuma pasta ainda", "Escolha a pasta onde ficam seus projetos para ver quais estão rodando e iniciar os parados.",
         h("button", { className: "fill", "data-id": "pick", textContent: "Escolher pasta", onclick: addFolder })),
     ];
-  const running = (path) => ports.some((p) => samePath(p.root, path));
+  const running = (path) => liveOf(path).length > 0;
   const cards = folders.flatMap((folder) => {
     const projects = folderProjects[folder] || [];
     const paths = projects.map((p) => p.path).sort((a, b) => running(b) - running(a));
@@ -711,7 +729,7 @@ function render() {
   for (const btn of document.querySelectorAll("nav button")) {
     btn.ariaSelected = btn.dataset.tab === tab;
     if (btn.dataset.tab === "favorites") {
-      const on = favorites.filter((f) => ports.some((p) => samePath(p.root, f))).length;
+      const on = favorites.filter((f) => liveOf(f).length > 0).length;
       btn.dataset.tip = favorites.length ? `Favoritos · ${on} de ${favorites.length} no ar` : "Favoritos";
       continue;
     }

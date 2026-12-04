@@ -81,8 +81,8 @@ fn lan_ip() -> Option<String> {
 }
 
 #[tauri::command(async)]
-fn kill(port: u16, pid: u32) -> Result<(), String> {
-    ports::kill(port, pid)
+fn kill(port: u16, pid: u32, admin: Option<bool>) -> Result<(), String> {
+    ports::kill(port, pid, admin.unwrap_or(false))
 }
 
 #[tauri::command(async)]

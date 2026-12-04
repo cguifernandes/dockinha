@@ -38,7 +38,7 @@ cargo run --release
 
 O executável fica em `target\release\dockinha.exe`. Ele não abre janela no início: procure o ícone da tomada na bandeja, perto do relógio.
 
-> Encerrar processos de outros usuários ou do sistema pode pedir que o dockinha rode como administrador.
+> Se o processo foi aberto como administrador, o aviso de erro traz o botão "Encerrar como administrador". Ele pede permissão ao Windows só para aquele encerramento, sem abrir o dockinha inteiro como administrador.
 
 ## Desenvolvimento
 

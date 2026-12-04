@@ -147,12 +147,12 @@ const FORWARDERS: &[(&str, &str)] = &[
 
 /// Ferramentas auxiliares que outra ferramenta abre e fecha sozinha.
 const HELPER_PORTS: &[(u16, &str)] = &[
-    (5037, "Ponte do ADB (Android), aberta pelo Expo/React Native para falar com o celular. Fecha junto quando você parar o Expo."),
+    (5037, "Ponte do ADB (Android), usada pelo Expo/React Native para falar com o celular. Ela continua aberta depois que o Expo para, e encerrar desconecta o celular."),
     (8097, "React DevTools, aberto pelo Expo/React Native. Fecha junto quando você parar o Expo."),
 ];
 const HELPERS: &[(&str, &str)] = &[(
     "adb",
-    "Ponte do ADB (Android), aberta pelo Expo/React Native para falar com o celular. Fecha junto quando você parar o Expo.",
+    "Ponte do ADB (Android), usada pelo Expo/React Native para falar com o celular. Ela continua aberta depois que o Expo para, e encerrar desconecta o celular.",
 )];
 
 /// Editores que sobem processos próprios (language servers, extensões, debugger).
@@ -297,7 +297,10 @@ impl PortInfo {
 
 pub fn scan(folders: &[String]) -> Vec<PortInfo> {
     let found = listeners();
-    let pids: Vec<Pid> = found.keys().map(|&(_, pid)| Pid::from_u32(pid)).collect();
+    // sem repetir: com o mesmo PID duas vezes o sysinfo descarta o processo
+    let mut pids: Vec<Pid> = found.keys().map(|&(_, pid)| Pid::from_u32(pid)).collect();
+    pids.sort();
+    pids.dedup();
     let mut sys = System::new();
     // nome e pai de todos (para a proteção subir pela árvore); o resto, só de quem ouve
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
@@ -399,7 +402,12 @@ pub fn lan_ip() -> Option<String> {
     Some(socket.local_addr().ok()?.ip().to_string())
 }
 
-pub fn kill(port: u16, pid: u32) -> Result<(), String> {
+/// Prefixo do erro "faltou permissão": a interface oferece encerrar como administrador.
+pub const NEEDS_ADMIN: &str = "admin|";
+
+/// Encerra o projeto que segura `port`. Com `admin`, pede permissão ao Windows (UAC)
+/// só para este encerramento, em vez de exigir o dockinha inteiro como administrador.
+pub fn kill(port: u16, pid: u32, admin: bool) -> Result<(), String> {
     // O PID pode ter sido reaproveitado desde a última leitura: só encerra
     // quem ainda está segurando a porta.
     if !listeners().contains_key(&(port, pid)) {
@@ -411,13 +419,77 @@ pub fn kill(port: u16, pid: u32) -> Result<(), String> {
     if let Some(why) = protection(&sys, pid, port) {
         return Err(why);
     }
-    let pid = Pid::from_u32(pid);
-    // ponytail: encerra só o processo que segura a porta; percorrer os filhos
-    // também se começarem a sobrar processos órfãos.
-    match sys.process(pid) {
-        Some(p) if p.kill() => Ok(()),
-        _ => Err(format!("Não deu para encerrar a {port}. Abra o dockinha como administrador.")),
+    let top = root_of(&sys, Pid::from_u32(pid));
+    if admin {
+        kill_elevated(top.as_u32())?;
+    } else {
+        // o principal primeiro, para ele não subir o filho de novo; depois os filhos.
+        // Falhas aqui não decidem nada: um processo que já está fechando também
+        // responde "acesso negado". Quem decide é a porta, logo abaixo.
+        sys.process(top).map(|p| p.kill());
+        for p in sys.processes().values().filter(|p| descends(&sys, p.pid(), top)) {
+            p.kill();
+        }
     }
+    for _ in 0..20 {
+        if !listeners().contains_key(&(port, pid)) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err(if admin {
+        format!("A porta {port} continua aberta mesmo como administrador.")
+    } else {
+        format!("{NEEDS_ADMIN}O Windows não deixou encerrar a {port}. Esse processo foi aberto como administrador.")
+    })
+}
+
+/// `taskkill /T /F` pelo pedido de permissão do Windows. O PID é número: nada de texto
+/// de fora entra no comando.
+fn kill_elevated(pid: u32) -> Result<(), String> {
+    let script = format!(
+        "Start-Process taskkill -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '/PID','{pid}','/T','/F'"
+    );
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    match cmd.status() {
+        Ok(s) if s.success() => Ok(()),
+        // a pessoa clicou "Não" no aviso do Windows
+        _ => Err("Encerramento cancelado.".into()),
+    }
+}
+
+/// Sobe enquanto o pai é o mesmo programa (ex.: `next dev` -> servidor filho, ambos node).
+/// Para no terminal, num processo protegido ou em outro programa.
+fn root_of(sys: &System, pid: Pid) -> Pid {
+    let mut cur = pid;
+    for _ in 0..8 {
+        let Some(p) = sys.process(cur) else { break };
+        let Some(pp) = p.parent().and_then(|id| sys.process(id)) else { break };
+        if stem(pp.name()) != stem(p.name()) || protection(sys, pp.pid().as_u32(), 0).is_some() {
+            break;
+        }
+        cur = pp.pid();
+    }
+    cur
+}
+
+fn descends(sys: &System, pid: Pid, ancestor: Pid) -> bool {
+    let mut cur = sys.process(pid).and_then(|p| p.parent());
+    for _ in 0..16 {
+        match cur {
+            Some(id) if id == ancestor => return true,
+            Some(id) => cur = sys.process(id).and_then(|p| p.parent()),
+            None => break,
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -496,25 +568,49 @@ mod tests {
         assert_eq!(protection(&sys, child.id(), port), None, "servidor aberto pela pessoa pode ser encerrado");
         assert!(protection(&sys, 4, 80).is_some());
         assert!(protection(&sys, child.id(), 5037).is_some(), "porta do ADB é auxiliar");
-        assert!(kill(0, child.id()).is_err(), "porta que o processo não segura");
+        assert!(kill(0, child.id(), false).is_err(), "porta que o processo não segura");
         assert!(child.try_wait().unwrap().is_none(), "ainda vivo");
-        kill(port, child.id()).unwrap();
+        kill(port, child.id(), false).unwrap();
         assert!(!child.wait().unwrap().success());
-        assert!(kill(port, child.id()).is_err(), "porta já livre");
+        assert!(kill(port, child.id(), false).is_err(), "porta já livre");
+    }
+
+    #[test]
+    fn kill_takes_down_the_parent_of_the_same_program() {
+        use std::process::Command;
+        // powershell pai que sobe um powershell filho ouvindo numa porta (como `next dev`)
+        let inner = "$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();Start-Sleep 60";
+        let outer = format!("powershell -NoProfile -Command '{inner}'");
+        let mut parent = Command::new("powershell").args(["-NoProfile", "-Command", &outer]).spawn().unwrap();
+        let pp = Pid::from_u32(parent.id());
+        let found = (0..50).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let mut sys = System::new();
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+            listeners().into_keys().find(|(_, pid)| descends(&sys, Pid::from_u32(*pid), pp))
+        });
+        let (port, child) = found.expect("filho abriu a porta");
+        kill(port, child, false).unwrap();
+        assert!(!parent.wait().unwrap().success(), "o pai caiu junto");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!listeners().contains_key(&(port, child)), "porta livre");
     }
 
     #[test]
     fn scan_sees_a_port_we_open() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        // segunda porta do mesmo processo: o PID repetido não pode fazê-lo sumir ("Sistema")
+        let _second = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let me = scan(&[]).into_iter().find(|p| p.port == port).expect("porta não listada");
         assert_eq!(me.pid, std::process::id());
+        assert_ne!(me.name, "Sistema");
         assert!(!me.exposed);
         // o próprio teste roda de dentro do projeto: target/debug/deps -> Cargo.toml
         assert_eq!(me.project.as_deref(), Some("dockinha"));
         assert_eq!(me.folder, None);
         assert_eq!(me.protected.as_deref(), Some("É o próprio dockinha."));
-        assert!(kill(port, me.pid).is_err(), "não pode encerrar a si mesmo");
+        assert!(kill(port, me.pid, false).is_err(), "não pode encerrar a si mesmo");
 
         // a pasta escolhida é a pasta-mãe do projeto, digitada em outra caixa
         let parent = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
